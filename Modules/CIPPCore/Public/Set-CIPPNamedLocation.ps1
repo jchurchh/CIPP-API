@@ -24,12 +24,14 @@ function Set-CIPPNamedLocation {
                 $ActionDescription = "Adding location $Content to named location"
             }
             'removeIp' {
-                $NamedLocations.ipRanges = @($NamedLocations.ipRanges | Where-Object -Property cidrAddress -NE $Content)
-                $ActionDescription = "Removing IP $Content from named location"
+                $IpsToRemove = @($Content)
+                $NamedLocations.ipRanges = @($NamedLocations.ipRanges | Where-Object { $_.cidrAddress -notin $IpsToRemove })
+                $ActionDescription = "Removing IP(s) $($IpsToRemove -join ', ') from named location"
             }
             'removeLocation' {
-                $NamedLocations.countriesAndRegions = @($NamedLocations.countriesAndRegions | Where-Object { $_ -NE $Content })
-                $ActionDescription = "Removing location $Content from named location"
+                $LocationsToRemove = @($Content)
+                $NamedLocations.countriesAndRegions = @($NamedLocations.countriesAndRegions | Where-Object { $_ -notin $LocationsToRemove })
+                $ActionDescription = "Removing location(s) $($LocationsToRemove -join ', ') from named location"
             }
             'rename' {
                 $NamedLocations.displayName = $Content
@@ -50,7 +52,12 @@ function Set-CIPPNamedLocation {
 
         if ($PSCmdlet.ShouldProcess($NamedLocations.displayName, $ActionDescription)) {
             if ($Change -eq 'delete') {
-                $null = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/identity/conditionalAccess/namedLocations/$NamedLocationId" -tenantid $TenantFilter -type DELETE
+                # Graph refuses to delete a trusted location (error 1177)
+                if ($NamedLocations.isTrusted -eq $true) {
+                    $UntrustBody = '{"@odata.type":"#microsoft.graph.ipNamedLocation","isTrusted":false}'
+                    $null = New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/identity/conditionalAccess/namedLocations/$NamedLocationId" -tenantid $TenantFilter -type PATCH -body $UntrustBody
+                }
+                $null =New-GraphPOSTRequest -uri "https://graph.microsoft.com/beta/identity/conditionalAccess/namedLocations/$NamedLocationId" -tenantid $TenantFilter -type DELETE
                 $Result = "Deleted named location: $($NamedLocations.displayName)"
             } else {
                 # PATCH operations - remove unneeded properties
